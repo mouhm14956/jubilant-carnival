@@ -1,7 +1,11 @@
 # Soul Chat Android
 
 يحتوي مجلد `app/` على ملفات التطبيق كما وردت في `soulchat-project.zip513.zip`.
-لا يتضمن هذا التغيير أي ملفات SQL أو ترحيلات لقاعدة البيانات.
+يتضمن الملف `soulchat.sql256.sql` مخطط قاعدة بيانات Supabase الكامل.
+
+## إعداد قاعدة البيانات
+
+أنشئ مشروع Supabase جديد، ثم الصق محتوى `soulchat.sql256.sql` كاملاً في SQL Editor واضغط Run.
 
 ## بناء APK
 

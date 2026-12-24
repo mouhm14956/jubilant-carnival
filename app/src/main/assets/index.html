@@ -17,24 +17,30 @@ input{width:100%}h1{font-size:28px}h2{font-size:19px;margin:14px 0 8px}small{col
 .full{min-height:85vh;align-content:start}.g{background:#fff;color:#111;font-weight:800;border-radius:30px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.three button{border-radius:30px;font-size:20px}label input{width:auto}.back{justify-self:end;font-size:24px}.ic{width:80px;height:80px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:34px;margin:auto}.tel{display:flex;direction:ltr;gap:10px}.tel span{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0 12px}.tel input{direction:rtl}.end{align-self:end;margin-top:60px;border-radius:30px}button:disabled{opacity:.45}
 .clubs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.clubs button{padding:8px 2px}
 .fx{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:20}.fx i{position:absolute;bottom:-60px;font-style:normal;animation:up 2s ease-out forwards}.fx b{position:absolute;top:35%;left:10%;right:10%;text-align:center;font-size:26px;background:linear-gradient(90deg,var(--pink),var(--vio));border-radius:30px;padding:12px;animation:pop 2.6s forwards}@keyframes up{to{transform:translateY(-105vh) rotate(30deg);opacity:0}}@keyframes pop{0%{transform:scale(.3);opacity:0}15%,80%{transform:scale(1);opacity:1}100%{opacity:0}}@media(prefers-reduced-motion:reduce){.fx i{display:none}}
+.fb{background:#1877f2}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.three button{border-radius:30px;font-size:20px}.tel{display:flex;direction:ltr;gap:10px}.tel span{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0 12px}.tel input{direction:rtl}.back{font-size:24px}
 </style></head><body><main id="m"></main><nav id="n" hidden></nav>
-</head><body><main id="m"></main><nav id="n" hidden></nav>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const $=i=>document.getElementById(i),v=i=>$(i).value.trim(),esc=s=>String(s).replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const fmt=n=>Number(n).toLocaleString('en-US'),PK=[1,5,10,20,50,100].map(k=>({c:k*5000,usd:(k*.99).toFixed(2)}))
 let db,me,V='login',R,pick=-1,ch,note=''
 function say(t){note=t;const e=$('nt');if(e){e.textContent=t;e.hidden=!t}}
-async function q(p){const{data,error}=await p;if(error){say('تعذرت العملية: '+error.message);throw error}return data}
+async function q(p){const{data,error}=await p;if(error){say(ar(error.message));throw error}return data}
 const rpc=(f,a)=>q(db.rpc(f,a)),t=n=>db.from(n)
 const item=(a,b='')=>`<div class="item row"><div>${a}</div><div class="row">${b}</div></div>`
 const btn=(label,code,c='')=>`<button class="${c}" onclick="${code}">${label}</button>`
 const inp=(id,ph,type='text')=>`<input id="${id}" type="${type}" placeholder="${ph}">`
 const list=(a,f)=>a.map(f).join('')||'<p class="item">لا يوجد شيء بعد</p>'
 function fx(e){const d=document.createElement('div');d.className='fx';d.innerHTML=Array.from({length:20},()=>`<i style="left:${Math.random()*90}%;animation-delay:${Math.random()*.6}s;font-size:34px">${e}</i>`).join('');document.body.appendChild(d);setTimeout(()=>d.remove(),2800)}
-async function auth(up){say('');const email=v('em'),password=$('pw').value
-const r=up?await db.auth.signUp({email,password,options:{data:{name:v('nm')}}}):await db.auth.signInWithPassword({email,password})
-if(r.error)return say(r.error.message);go('home')}
+let step='welcome',agree=false
+const AR=[['Invalid login','الرقم أو الإيميل أو كلمة السر غير صحيحة. إذا ما عندك حساب اضغط «حساب جديد»'],['already registered','هذا الحساب موجود، اضغط «دخول»'],['not confirmed','الحساب بانتظار التأكيد، راجع الإدارة'],['invalid','البيانات المدخلة غير صحيحة'],['fetch','تأكد من اتصال الإنترنت']]
+const ar=m=>(AR.find(a=>m.includes(a[0]))||[0,'تعذر إكمال العملية، حاول مرة ثانية'])[1]
+function goStep(x){if(x!='welcome'&&!agree)return say('وافق على الشروط أولاً');step=x;go('login')}
+async function auth(up){say('');let email
+if(step=='phone'){const n=v('ph').replace(/^0/,'');if(!/^9\d{8}$/.test(n))return say('اكتب رقم موبايل صحيح، مثل 09xxxxxxxx');email='p963'+n+'@soulchat.invalid'}else{email=v('em');if(!/^\S+@\S+\.\S+$/.test(email))return say('اكتب إيميل صحيح')}
+const password=$('pw').value,name=v('nm');if(password.length<6)return say('كلمة السر لازم تكون 6 أحرف أو أكثر');if(up&&!name)return say('اكتب اسمك')
+const r=up?await db.auth.signUp({email,password,options:{data:{name}}}):await db.auth.signInWithPassword({email,password})
+if(r.error)return say(ar(r.error.message));if(!r.data.session)return say('الحساب بانتظار التأكيد، راجع الإدارة');step='welcome';go('home')}
 async function act(f,a,msg){await rpc(f,a);await go(V);if(msg)say(msg)}
 async function ins(n,row){await q(t(n).insert(row));go(V)}
 async function upd(n,row,col,val){await q(t(n).update(row).eq(col,val));go(V)}
@@ -44,7 +50,7 @@ async function send(){const body=v('tx');if(!body)return;await q(t('messages').i
 async function gift(e,amount){await rpc('send_gift',{to_num:Number(v('to')),amount});me=await rpc('my_profile');fx(e);say('وصلت الهدية')}
 async function join(id,name){R={id,name};await go('room')}
 const views={
-login:async()=>`<div class="col full"><img class="logo" src="icon.png" alt="Soul Chat">${inp('em','الإيميل','email')}${inp('pw','كلمة السر (6 أحرف أو أكثر)','password')}${btn('دخول','auth()','pri')}${inp('nm','اسمك (للحساب الجديد)')}${btn('حساب جديد','auth(1)')}<small>يجب أن يكون عمرك 18 سنة أو أكثر.</small></div>`,
+login:async()=>step=='welcome'?`<div class="col full"><img class="logo" src="icon.png" alt="Soul Chat"><h1>صوتك بيقرّبك</h1><small>سجّل دخولك وابدأ التواصل</small>${btn('<b style="color:#4285f4">G</b> سجّل الدخول بـ Google',"say('الدخول عبر Google غير متاح حالياً')",'g')}<small>أو</small><div class="three">${btn('f',"say('الدخول عبر Facebook غير متاح حالياً')",'fb')}${btn('📱',"goStep('phone')",'pri')}${btn('•••',"goStep('email')",'pri')}</div><label><input type="checkbox" ${agree?'checked':''} onchange="agree=this.checked"> عمري 18 سنة أو أكثر وأوافق على شروط الاستخدام</label><small>الإساءة بتعرّضك للحظر. الزر ••• للدخول بالإيميل.</small></div>`:`<div class="col full">${btn('›',"goStep('welcome')",'back')}<h1>${step=='phone'?'ادخل رقم الهاتف':'الدخول بالإيميل'}</h1>${step=='phone'?`<div class="tel"><span>+963</span>${inp('ph','رقم الهاتف','tel')}</div>`:inp('em','الإيميل','email')}${inp('pw','كلمة السر','password')}${btn('دخول','auth()','pri')}${inp('nm','اسمك (للحساب الجديد فقط)')}${btn('حساب جديد','auth(1)')}</div>`,
 home:async()=>{const r=await q(t('rooms').select('id,name,profiles(name)').eq('closed',false).order('id',{ascending:false}))
 return `<h1>الغرف</h1>${inp('rn','اسم غرفتك')}${btn('افتح غرفة',"ins('rooms',{name:v('rn')})",'pri')}${list(r,x=>item(`<b>${esc(x.name)}</b><br><small>${esc(x.profiles.name)}</small>`,btn('ادخل',`join(${x.id},this.dataset.n)" data-n="${esc(x.name)}`)))}`},
 room:async()=>`<div class="row"><h2>${esc(R.name)}</h2>${btn('مغادرة',"go('home')")}</div><div id="chat" class="item"></div>${inp('tx','اكتب رسالة')}${btn('إرسال','send()','pri')}<h2>أرسل هدية</h2>${inp('to','ID المستلم','number')}<div class="row">${[['🌹',10],['👑',100],['🚀',500],['🏰',5000]].map(g=>btn(g.join(' '),`gift('${g[0]}',${g[1]})`)).join('')}</div>`,
