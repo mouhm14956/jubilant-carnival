@@ -18,11 +18,12 @@ input{width:100%}h1{font-size:28px}h2{font-size:19px;margin:14px 0 8px}small{col
 .clubs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.clubs button{padding:8px 2px}
 .fx{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:20}.fx i{position:absolute;bottom:-60px;font-style:normal;animation:up 2s ease-out forwards}.fx b{position:absolute;top:35%;left:10%;right:10%;text-align:center;font-size:26px;background:linear-gradient(90deg,var(--pink),var(--vio));border-radius:30px;padding:12px;animation:pop 2.6s forwards}@keyframes up{to{transform:translateY(-105vh) rotate(30deg);opacity:0}}@keyframes pop{0%{transform:scale(.3);opacity:0}15%,80%{transform:scale(1);opacity:1}100%{opacity:0}}@media(prefers-reduced-motion:reduce){.fx i{display:none}}
 </style></head><body><main id="m"></main><nav id="n" hidden></nav>
+</head><body><main id="m"></main><nav id="n" hidden></nav>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const $=i=>document.getElementById(i),v=i=>$(i).value.trim(),esc=s=>String(s).replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const fmt=n=>Number(n).toLocaleString('en-US'),PK=[1,5,10,20,50,100].map(k=>({c:k*5000,usd:(k*.99).toFixed(2)}))
-let db,me,V='login',R,pick=-1,ch,note='',roomReady=Promise.resolve(false),voice={stream:null,peers:new Map(),pendingIce:new Map(),muted:false,stopping:false}
+let db,me,V='login',R,pick=-1,ch,note=''
 function say(t){note=t;const e=$('nt');if(e){e.textContent=t;e.hidden=!t}}
 async function q(p){const{data,error}=await p;if(error){say('تعذرت العملية: '+error.message);throw error}return data}
 const rpc=(f,a)=>q(db.rpc(f,a)),t=n=>db.from(n)
@@ -41,95 +42,12 @@ async function chat(){const m=await q(t('messages').select('body,profiles(num,na
 c.innerHTML=m.reverse().map(x=>`<p><b>${esc(x.profiles.name)}</b> <small>${x.profiles.num}</small>: ${esc(x.body)}</p>`).join('');c.scrollTop=c.scrollHeight}
 async function send(){const body=v('tx');if(!body)return;await q(t('messages').insert({room_id:R.id,body}));$('tx').value='';chat()}
 async function gift(e,amount){await rpc('send_gift',{to_num:Number(v('to')),amount});me=await rpc('my_profile');fx(e);say('وصلت الهدية')}
-async function join(id,name){if(voice.stream)await leaveVoice();R={id,name};await go('room')}
-function voiceStatus(message){const e=$('voiceStatus');if(e)e.textContent=message}
-async function signal(kind,recipient,payload=null){await q(t('voice_signals').insert({room_id:R.id,kind,recipient,payload}))}
-function closePeer(id){const pc=voice.peers.get(id);if(pc){pc.ontrack=null;pc.onicecandidate=null;pc.close();voice.peers.delete(id)}const audio=$('audio-'+id);if(audio)audio.remove();voice.pendingIce.delete(id)}
-function closeVoicePeers(){for(const id of voice.peers.keys())closePeer(id)}
-async function leaveVoice(notify=true){
- if(!voice.stream||voice.stopping)return
- voice.stopping=true
- try{if(notify&&R)await signal('leave',null)}catch(e){say('انقطع الاتصال: '+e.message)}
- closeVoicePeers();voice.stream.getTracks().forEach(track=>track.stop())
- voice={stream:null,peers:new Map(),pendingIce:new Map(),muted:false,stopping:false}
- voiceStatus('غادرت المحادثة الصوتية')
-}
-async function peerFor(id){
- if(voice.peers.has(id))return voice.peers.get(id)
- if(!voice.stream)return null
- const result=await db.functions.invoke('turn-credentials',{body:{roomId:R.id}})
- if(result.error)throw result.error
- const pc=new RTCPeerConnection({iceServers:result.data.iceServers})
- pc.makingOffer=false
- pc.ignoreOffer=false
- pc.isSettingRemoteAnswerPending=false
- pc.polite=String(me.id)>String(id)
- voice.peers.set(id,pc)
- voice.pendingIce.set(id,[])
- voice.stream.getTracks().forEach(track=>pc.addTrack(track,voice.stream))
- pc.onicecandidate=event=>{if(event.candidate)signal('ice',id,event.candidate.toJSON()).catch(e=>say('تعذر إرسال إشارة الصوت: '+e.message))}
- pc.ontrack=event=>{
-  let audio=$('audio-'+id)
-  if(!audio){audio=document.createElement('audio');audio.id='audio-'+id;audio.autoplay=true;audio.playsInline=true;document.body.appendChild(audio)}
-  audio.srcObject=event.streams[0]
-  audio.play().catch(()=>voiceStatus('اضغط الشاشة للسماح بتشغيل الصوت'))
- }
- pc.onconnectionstatechange=()=>voiceStatus(pc.connectionState==='connected'?'متصل بالصوت':pc.connectionState==='failed'?'تعذر اتصال الصوت':'جارٍ الاتصال بالصوت…')
- return pc
-}
-async function offerVoicePeer(id){
- if(!voice.stream||id===me.id)return
- const pc=await peerFor(id)
- if(!pc||pc.signalingState!=='stable')return
- try{pc.makingOffer=true;await pc.setLocalDescription();await signal('offer',id,pc.localDescription.toJSON())}
- finally{pc.makingOffer=false}
-}
-async function receiveVoiceSignal(row){
- if(!voice.stream||row.sender===me.id||row.recipient&&row.recipient!==me.id)return
- if(row.kind==='join'){await offerVoicePeer(row.sender);return}
- if(row.kind==='leave'){closePeer(row.sender);return}
- const pc=await peerFor(row.sender)
- if(!pc)return
- if(row.kind==='ice'){
-  if(pc.ignoreOffer)return
-  if(pc.remoteDescription)await pc.addIceCandidate(row.payload)
-  else voice.pendingIce.get(row.sender).push(row.payload)
-  return
- }
- if(row.kind!=='offer'&&row.kind!=='answer')return
- const description=row.payload
- const readyForOffer=!pc.makingOffer&&(pc.signalingState==='stable'||pc.isSettingRemoteAnswerPending)
- const collision=description.type==='offer'&&!readyForOffer
- pc.ignoreOffer=!pc.polite&&collision
- if(pc.ignoreOffer)return
- pc.isSettingRemoteAnswerPending=description.type==='answer'
- try{await pc.setRemoteDescription(description)}finally{pc.isSettingRemoteAnswerPending=false}
- for(const candidate of voice.pendingIce.get(row.sender)||[])await pc.addIceCandidate(candidate)
- voice.pendingIce.set(row.sender,[])
- if(description.type==='offer'){await pc.setLocalDescription();await signal('answer',row.sender,pc.localDescription.toJSON())}
-}
-async function joinVoice(){
- if(voice.stream)return
- try{
-  if(!navigator.mediaDevices?.getUserMedia)throw Error('المتصفح لا يدعم الميكروفون')
-  if(!await roomReady)throw Error('تعذر الاتصال بالغرفة؛ أعد المحاولة')
-  voice.stream=await navigator.mediaDevices.getUserMedia({audio:true})
-  const{data}=await db.auth.getUser();me.id=data.user.id
-  await signal('join',null,{name:me.name})
-  voiceStatus('الميكروفون يعمل؛ بانتظار المشاركين')
- }catch(e){if(voice.stream)await leaveVoice(false);say('تعذر بدء الصوت: '+e.message)}
-}
-async function toggleMute(){
- if(!voice.stream)return
- voice.muted=!voice.muted
- voice.stream.getAudioTracks().forEach(track=>track.enabled=!voice.muted)
- $('muteVoice').textContent=voice.muted?'تشغيل الميكروفون':'كتم الميكروفون'
-}
+async function join(id,name){R={id,name};await go('room')}
 const views={
 login:async()=>`<div class="col full"><img class="logo" src="icon.png" alt="Soul Chat">${inp('em','الإيميل','email')}${inp('pw','كلمة السر (6 أحرف أو أكثر)','password')}${btn('دخول','auth()','pri')}${inp('nm','اسمك (للحساب الجديد)')}${btn('حساب جديد','auth(1)')}<small>يجب أن يكون عمرك 18 سنة أو أكثر.</small></div>`,
 home:async()=>{const r=await q(t('rooms').select('id,name,profiles(name)').eq('closed',false).order('id',{ascending:false}))
-return `<h1>الغرف</h1>${inp('rn','اسم غرفتك')}${btn('افتح غرفة',"ins('rooms',{name:v('rn')})",'pri')}${list(r,x=>item(`<b>${esc(x.name)}</b><br><small>${esc(x.profiles.name)}</small>`,btn('ادخل',`join(${x.id},decodeURIComponent('${encodeURIComponent(JSON.stringify(x.name))}'))`)))}`},
-room:async()=>`<div class="row"><h2>${esc(R.name)}</h2>${btn('مغادرة',"go('home')")}</div><section class="item"><h2>الصوت الجماعي</h2><p id="voiceStatus">لم تنضم للمحادثة الصوتية</p><div class="row">${btn('انضم للصوت','joinVoice()','pri')}${btn('كتم الميكروفون','toggleMute()')}${btn('غادر الصوت','leaveVoice()')}</div></section><div id="chat" class="item"></div>${inp('tx','اكتب رسالة')}${btn('إرسال','send()','pri')}<h2>أرسل هدية</h2>${inp('to','ID المستلم','number')}<div class="row">${[['🌹',10],['👑',100],['🚀',500],['🏰',5000]].map(g=>btn(g.join(' '),`gift('${g[0]}',${g[1]})`)).join('')}</div>`,
+return `<h1>الغرف</h1>${inp('rn','اسم غرفتك')}${btn('افتح غرفة',"ins('rooms',{name:v('rn')})",'pri')}${list(r,x=>item(`<b>${esc(x.name)}</b><br><small>${esc(x.profiles.name)}</small>`,btn('ادخل',`join(${x.id},this.dataset.n)" data-n="${esc(x.name)}`)))}`},
+room:async()=>`<div class="row"><h2>${esc(R.name)}</h2>${btn('مغادرة',"go('home')")}</div><div id="chat" class="item"></div>${inp('tx','اكتب رسالة')}${btn('إرسال','send()','pri')}<h2>أرسل هدية</h2>${inp('to','ID المستلم','number')}<div class="row">${[['🌹',10],['👑',100],['🚀',500],['🏰',5000]].map(g=>btn(g.join(' '),`gift('${g[0]}',${g[1]})`)).join('')}</div>`,
 wallet:async()=>{const ag=await q(t('agents').select()),o=await q(t('orders').select().eq('user_id',me.id).order('id',{ascending:false}).limit(5))
 return `<h1>${fmt(me.coins)} 💎</h1><div class="stats">${PK.map((k,i)=>btn(`<b>${fmt(k.c)}</b>$${k.usd}`,`pick=${i};go('wallet')`,pick==i?'pri':'')).join('')}</div>${pick<0?'':'<h2>اختر الوكيل</h2>'+list(ag,a=>item(esc(a.name),btn('اطلب',`act('request_topup',{agent:${a.id},amount:${PK[pick].c}},'انبعت طلبك')`,'pri')))}<h2>طلباتي</h2>${list(o,x=>item(fmt(x.coins)+' 💎',['بانتظار التأكيد','تم الشحن','مرفوض'][x.status]))}`},
 agency:async()=>{const m=await q(t('members').select('user_id,accepted,agencies(name,owner),profiles(name,num)')),s=(await q(t('settings').select()))[0],mine=m.find(x=>x.user_id==me.id),own=await q(t('agencies').select().eq('owner',me.id))
@@ -144,10 +62,10 @@ return `<h1>لوحة التحكم</h1><h2>طلبات الشحن</h2>${list(o,x=>
 <h2>حظر مستخدم</h2>${inp('bn','ID','number')}${btn('حظر',"act('set_ban',{user_num:Number(v('bn')),ban:true},'تم الحظر')")}${btn('فك الحظر',"act('set_ban',{user_num:Number(v('bn')),ban:false},'تم فك الحظر')")}
 <h2>الغرف</h2>${list(r,x=>item(esc(x.name),btn('إغلاق',`upd('rooms',{closed:true},'id',${x.id})`)))}
 <h2>الدعم</h2>${list(tk,x=>item(`${x.profiles.num}: ${esc(x.body)}`,btn('تم الحل',`upd('tickets',{done:true},'id',${x.id})`)))}`}}
-async function go(x){try{say('');if(x!=='room'&&voice.stream)await leaveVoice();if(ch){db.removeChannel(ch);ch=null}
+async function go(x){try{say('');if(ch){db.removeChannel(ch);ch=null}
 const{data}=await db.auth.getSession();if(!data.session)x='login';else{me=await rpc('my_profile');if(me.banned){await db.auth.signOut();x='login';note='هذا الحساب محظور'}}
 V=x;const html=await views[x]();$('m').innerHTML=html+`<p id="nt" class="item" ${note?'':'hidden'}>${esc(note)}</p>`
 $('n').hidden=x=='login';$('n').innerHTML=[['home','الغرف'],['wallet','المحفظة'],['agency','الوكالة'],['me','حسابي']].map(a=>btn(a[1],`go('${a[0]}')`,x==a[0]?'pri':'')).join('')
-if(x=='room'){chat();roomReady=new Promise(resolve=>{ch=db.channel('r'+R.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'room_id=eq.'+R.id},chat).on('postgres_changes',{event:'INSERT',schema:'public',table:'voice_signals',filter:'room_id=eq.'+R.id},event=>receiveVoiceSignal(event.new).catch(e=>say('تعذر الاتصال الصوتي: '+e.message))).subscribe(status=>{if(status==='SUBSCRIBED')resolve(true);else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')resolve(false)})})}}catch(e){say('تحقق من الإنترنت ومن تشغيل ملف SQL: '+e.message)}}
+if(x=='room'){chat();ch=db.channel('r'+R.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'room_id=eq.'+R.id},chat).subscribe()}}catch(e){say('تحقق من الإنترنت ومن تشغيل ملف SQL: '+e.message)}}
 if(window.supabase){db=supabase.createClient('https://spkefagxskolqcmisnir.supabase.co','sb_publishable__1Pc7CUU2iHGjwWvsOQ__A_XlU937gL');go('home')}else $('m').textContent='لا يوجد اتصال بالإنترنت، أعد فتح التطبيق'
 </script></body></html>

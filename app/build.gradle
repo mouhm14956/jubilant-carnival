@@ -1,53 +1,6 @@
-plugins {
-    id "com.android.application"
-}
-
-def ciVersion = System.getenv("GITHUB_RUN_NUMBER")
-def versionLabel = System.getenv("GITHUB_REF_NAME")
-
+plugins { id 'com.android.application' version '8.5.2' }
 android {
-    namespace "com.mouhm14956.soulchat"
-    compileSdk 35
-
-    defaultConfig {
-        applicationId "com.mouhm14956.soulchat"
-        minSdk 23
-        targetSdk 35
-        versionCode = ciVersion == null ? 1 : ciVersion.toInteger()
-        versionName = versionLabel == null ? "1.0" : versionLabel
-    }
-
-    signingConfigs {
-        release {
-            def keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
-            if (keystorePath) {
-                storeFile file(keystorePath)
-                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
-            }
-        }
-    }
-
-    buildTypes {
-        release {
-            signingConfig signingConfigs.release
-            minifyEnabled false
-        }
-    }
-
-    sourceSets {
-        main.assets.srcDir(layout.buildDirectory.dir("generated/webAssets"))
-    }
-}
-
-def webAssetsDir = layout.buildDirectory.dir("generated/webAssets")
-
-tasks.register("copyWebApp", Copy) {
-    from(rootProject.file("index.html"))
-    into(webAssetsDir.map { it.dir("www") })
-}
-
-tasks.named("preBuild").configure {
-    dependsOn("copyWebApp")
+  namespace 'com.soulchat.app'
+  compileSdk 34
+  defaultConfig { applicationId 'com.soulchat.app'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
 }
