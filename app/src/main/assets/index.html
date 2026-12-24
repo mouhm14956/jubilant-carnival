@@ -33,14 +33,17 @@ const inp=(id,ph,type='text')=>`<input id="${id}" type="${type}" placeholder="${
 const list=(a,f)=>a.map(f).join('')||'<p class="item">لا يوجد شيء بعد</p>'
 function fx(e){const d=document.createElement('div');d.className='fx';d.innerHTML=Array.from({length:20},()=>`<i style="left:${Math.random()*90}%;animation-delay:${Math.random()*.6}s;font-size:34px">${e}</i>`).join('');document.body.appendChild(d);setTimeout(()=>d.remove(),2800)}
 let step='welcome',agree=false
-const AR=[['Invalid login','الرقم أو الإيميل أو كلمة السر غير صحيحة. إذا ما عندك حساب اضغط «حساب جديد»'],['already registered','هذا الحساب موجود، اضغط «دخول»'],['not confirmed','الحساب بانتظار التأكيد، راجع الإدارة'],['invalid','البيانات المدخلة غير صحيحة'],['fetch','تأكد من اتصال الإنترنت']]
-const ar=m=>(AR.find(a=>m.includes(a[0]))||[0,'تعذر إكمال العملية، حاول مرة ثانية'])[1]
-function goStep(x){if(x!='welcome'&&!agree)return say('وافق على الشروط أولاً');step=x;go('login')}
-async function auth(up){say('');let email
-if(step=='phone'){const n=v('ph').replace(/^0/,'');if(!/^9\d{8}$/.test(n))return say('اكتب رقم موبايل صحيح، مثل 09xxxxxxxx');email='p963'+n+'@soulchat.invalid'}else{email=v('em');if(!/^\S+@\S+\.\S+$/.test(email))return say('اكتب إيميل صحيح')}
-const password=$('pw').value,name=v('nm');if(password.length<6)return say('كلمة السر لازم تكون 6 أحرف أو أكثر');if(up&&!name)return say('اكتب اسمك')
-const r=up?await db.auth.signUp({email,password,options:{data:{name}}}):await db.auth.signInWithPassword({email,password})
-if(r.error)return say(ar(r.error.message));if(!r.data.session)return say('الحساب بانتظار التأكيد، راجع الإدارة');step='welcome';go('home')}
+const AR=[['invalid login','الإيميل أو كلمة السر غير صحيحة. إذا ما عندك حساب اضغط «حساب جديد»'],['already registered','هذا الحساب موجود، اضغط «دخول»'],['not confirmed','الحساب غير مؤكّد. افتح رسالة التأكيد التي وصلتك على بريدك الإلكتروني'],['invalid','البيانات المدخلة غير صحيحة'],['fetch','تأكد من اتصال الإنترنت']]
+const ar=m=>{const message=String(m||'').toLowerCase();return(AR.find(a=>message.includes(a[0]))||[0,'تعذر إكمال العملية، حاول مرة ثانية'])[1]}
+function goStep(x){if(x!='welcome'&&!agree)return say('وافق على الشروط أولاً');if(x=='phone')return say('تسجيل الدخول برقم الهاتف غير متاح حاليًا؛ يلزم تفعيل SMS في Supabase. استخدم البريد الإلكتروني.');step=x;go('login')}
+async function auth(up){say('');const email=v('em'),password=$('pw').value,name=v('nm')
+if(!/^\S+@\S+\.\S+$/.test(email))return say('اكتب إيميل صحيح')
+if(password.length<6)return say('كلمة السر لازم تكون 6 أحرف أو أكثر')
+if(up&&!name)return say('اكتب اسمك')
+try{const r=up?await db.auth.signUp({email,password,options:{data:{name}}}):await db.auth.signInWithPassword({email,password})
+if(r.error)return say(ar(r.error.message))
+if(!r.data.session)return say('تم إنشاء الحساب. افتح رسالة التأكيد التي وصلتك على بريدك الإلكتروني، ثم ارجع وسجّل الدخول.')
+step='welcome';await go('home')}catch(e){say(ar(e?.message||'fetch'))}}
 async function act(f,a,msg){await rpc(f,a);await go(V);if(msg)say(msg)}
 async function ins(n,row){await q(t(n).insert(row));go(V)}
 async function upd(n,row,col,val){await q(t(n).update(row).eq(col,val));go(V)}
