@@ -25,6 +25,30 @@ const $=i=>document.getElementById(i),v=i=>$(i).value.trim(),esc=s=>String(s).re
 const fmt=n=>Number(n).toLocaleString('en-US'),PK=[1,5,10,20,50,100].map(k=>({c:k*5000,usd:(k*.99).toFixed(2)}))
 let db,me,V='login',R,pick=-1,ch,note=''
 function say(t){note=t;const e=$('nt');if(e){e.textContent=t;e.hidden=!t}}
+let handledAuthRedirect=''
+async function handleAndroidAuthRedirect(){
+  if(!db || !window.AndroidAuth)return
+  const redirect=AndroidAuth.getAuthRedirectUrl()
+  if(!redirect||redirect===handledAuthRedirect)return
+  handledAuthRedirect=redirect
+  try{
+    const u=new URL(redirect)
+    const params=new URLSearchParams(u.search)
+    const hash=new URLSearchParams(u.hash.replace(/^#/,''))
+    const code=params.get('code')
+    if(code){
+      const r=await db.auth.exchangeCodeForSession(code)
+      if(r.error)throw r.error
+    }else{
+      const accessToken=hash.get('access_token'),refreshToken=hash.get('refresh_token')
+      if(!accessToken||!refreshToken)return say('تعذر إكمال تأكيد الإيميل')
+      const r=await db.auth.setSession({access_token:accessToken,refresh_token:refreshToken})
+      if(r.error)throw r.error
+    }
+    say('تم تأكيد الإيميل بنجاح')
+    await go('home')
+  }catch(e){say(ar(e?.message||e))}
+}
 async function q(p){const{data,error}=await p;if(error){say(ar(error.message));throw error}return data}
 const rpc=(f,a)=>q(db.rpc(f,a)),t=n=>db.from(n)
 const item=(a,b='')=>`<div class="item row"><div>${a}</div><div class="row">${b}</div></div>`
@@ -32,15 +56,15 @@ const btn=(label,code,c='')=>`<button class="${c}" onclick="${code}">${label}</b
 const inp=(id,ph,type='text')=>`<input id="${id}" type="${type}" placeholder="${ph}">`
 const list=(a,f)=>a.map(f).join('')||'<p class="item">لا يوجد شيء بعد</p>'
 function fx(e){const d=document.createElement('div');d.className='fx';d.innerHTML=Array.from({length:20},()=>`<i style="left:${Math.random()*90}%;animation-delay:${Math.random()*.6}s;font-size:34px">${e}</i>`).join('');document.body.appendChild(d);setTimeout(()=>d.remove(),2800)}
-let step='welcome',agree=false
+let step='welcome'
 const AR=[['invalid login','الإيميل أو كلمة السر غير صحيحة. إذا ما عندك حساب اضغط «حساب جديد»'],['already registered','هذا الحساب موجود، اضغط «دخول»'],['not confirmed','الحساب غير مؤكّد. افتح رسالة التأكيد التي وصلتك على بريدك الإلكتروني'],['invalid','البيانات المدخلة غير صحيحة'],['fetch','تأكد من اتصال الإنترنت']]
 const ar=m=>{const message=String(m||'').toLowerCase();return(AR.find(a=>message.includes(a[0]))||[0,'تعذر إكمال العملية، حاول مرة ثانية'])[1]}
-function goStep(x){if(x!='welcome'&&!agree)return say('وافق على الشروط أولاً');if(x=='phone')return say('تسجيل الدخول برقم الهاتف غير متاح حاليًا؛ يلزم تفعيل SMS في Supabase. استخدم البريد الإلكتروني.');step=x;go('login')}
+function goStep(x){if(x=='phone')return say('تسجيل الدخول برقم الهاتف غير متاح حاليًا؛ يلزم تفعيل SMS في Supabase. استخدم البريد الإلكتروني.');step=x;go('login')}
 async function auth(up){say('');const email=v('em'),password=$('pw').value,name=v('nm')
 if(!/^\S+@\S+\.\S+$/.test(email))return say('اكتب إيميل صحيح')
 if(password.length<6)return say('كلمة السر لازم تكون 6 أحرف أو أكثر')
 if(up&&!name)return say('اكتب اسمك')
-try{const r=up?await db.auth.signUp({email,password,options:{data:{name}}}):await db.auth.signInWithPassword({email,password})
+try{const r=up?await db.auth.signUp({email,password,options:{data:{name},emailRedirectTo:'com.soulchat.app://auth/callback'}}):await db.auth.signInWithPassword({email,password})
 if(r.error)return say(ar(r.error.message))
 if(!r.data.session)return say('تم إنشاء الحساب. افتح رسالة التأكيد التي وصلتك على بريدك الإلكتروني، ثم ارجع وسجّل الدخول.')
 step='welcome';await go('home')}catch(e){say(ar(e?.message||'fetch'))}}
@@ -53,7 +77,7 @@ async function send(){const body=v('tx');if(!body)return;await q(t('messages').i
 async function gift(e,amount){await rpc('send_gift',{to_num:Number(v('to')),amount});me=await rpc('my_profile');fx(e);say('وصلت الهدية')}
 async function join(id,name){R={id,name};await go('room')}
 const views={
-login:async()=>step=='welcome'?`<div class="col full"><img class="logo" src="icon.png" alt="Soul Chat"><h1>صوتك بيقرّبك</h1><small>سجّل دخولك وابدأ التواصل</small>${btn('<b style="color:#4285f4">G</b> سجّل الدخول بـ Google',"say('الدخول عبر Google غير متاح حالياً')",'g')}<small>أو</small><div class="three">${btn('f',"say('الدخول عبر Facebook غير متاح حالياً')",'fb')}${btn('📱',"goStep('phone')",'pri')}${btn('•••',"goStep('email')",'pri')}</div><label><input type="checkbox" ${agree?'checked':''} onchange="agree=this.checked"> عمري 18 سنة أو أكثر وأوافق على شروط الاستخدام</label><small>الإساءة بتعرّضك للحظر. الزر ••• للدخول بالإيميل.</small></div>`:`<div class="col full">${btn('›',"goStep('welcome')",'back')}<h1>${step=='phone'?'ادخل رقم الهاتف':'الدخول بالإيميل'}</h1>${step=='phone'?`<div class="tel"><span>+963</span>${inp('ph','رقم الهاتف','tel')}</div>`:inp('em','الإيميل','email')}${inp('pw','كلمة السر','password')}${btn('دخول','auth()','pri')}${inp('nm','اسمك (للحساب الجديد فقط)')}${btn('حساب جديد','auth(1)')}</div>`,
+login:async()=>step=='welcome'?`<div class="col full"><img class="logo" src="icon.png" alt="Soul Chat"><h1>صوتك بيقرّبك</h1><small>سجّل دخولك وابدأ التواصل</small>${btn('<b style="color:#4285f4">G</b> سجّل الدخول بـ Google',"say('الدخول عبر Google غير متاح حالياً')",'g')}<small>أو</small><div class="three">${btn('f',"say('الدخول عبر Facebook غير متاح حالياً')",'fb')}${btn('📱',"goStep('phone')",'pri')}${btn('•••',"goStep('email')",'pri')}</div><small>الإساءة بتعرّضك للحظر. الزر ••• للدخول بالإيميل.</small></div>`:`<div class="col full">${btn('›',"goStep('welcome')",'back')}<h1>${step=='phone'?'ادخل رقم الهاتف':'الدخول بالإيميل'}</h1>${step=='phone'?`<div class="tel"><span>+963</span>${inp('ph','رقم الهاتف','tel')}</div>`:inp('em','الإيميل','email')}${inp('pw','كلمة السر','password')}${btn('دخول','auth()','pri')}${inp('nm','اسمك (للحساب الجديد فقط)')}${btn('حساب جديد','auth(1)')}</div>`,
 home:async()=>{const r=await q(t('rooms').select('id,name,profiles(name)').eq('closed',false).order('id',{ascending:false}))
 return `<h1>الغرف</h1>${inp('rn','اسم غرفتك')}${btn('افتح غرفة',"ins('rooms',{name:v('rn')})",'pri')}${list(r,x=>item(`<b>${esc(x.name)}</b><br><small>${esc(x.profiles.name)}</small>`,btn('ادخل',`join(${x.id},this.dataset.n)" data-n="${esc(x.name)}`)))}`},
 room:async()=>`<div class="row"><h2>${esc(R.name)}</h2>${btn('مغادرة',"go('home')")}</div><div id="chat" class="item"></div>${inp('tx','اكتب رسالة')}${btn('إرسال','send()','pri')}<h2>أرسل هدية</h2>${inp('to','ID المستلم','number')}<div class="row">${[['🌹',10],['👑',100],['🚀',500],['🏰',5000]].map(g=>btn(g.join(' '),`gift('${g[0]}',${g[1]})`)).join('')}</div>`,
